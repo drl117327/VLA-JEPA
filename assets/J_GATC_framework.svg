@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="980" viewBox="0 0 1600 980">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L12,6 L0,12 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L12,6 L0,12 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-teal" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L12,6 L0,12 z" fill="#0f766e"/>
+    </marker>
+    <style>
+      .box { rx: 14; ry: 14; stroke-width: 2; }
+      .orig { fill: #e0f2fe; stroke: #0284c7; }
+      .new { fill: #fff7ed; stroke: #ea580c; }
+      .wm { fill: #f0fdfa; stroke: #0d9488; }
+      .ctrl { fill: #fef3c7; stroke: #d97706; }
+      .io { fill: #f1f5f9; stroke: #64748b; }
+      .t { font-family: Arial, Helvetica, sans-serif; font-size: 20px; fill: #0f172a; }
+      .ts { font-family: Arial, Helvetica, sans-serif; font-size: 16px; fill: #334155; }
+      .th { font-family: Arial, Helvetica, sans-serif; font-size: 24px; font-weight: bold; fill: #0f172a; }
+      .tag { font-family: Arial, Helvetica, sans-serif; font-size: 15px; font-weight: bold; }
+      .line { stroke: #334155; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .line-o { stroke: #d97706; stroke-width: 2.5; fill: none; marker-end: url(#arrow-orange); }
+      .line-t { stroke: #0f766e; stroke-width: 2.5; fill: none; marker-end: url(#arrow-teal); }
+      .dash { stroke-dasharray: 8 6; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1600" height="980" fill="#ffffff"/>
+  <text x="40" y="55" class="th">J-GATC: JEPA-Gated Adaptive Test-Time Compute for VLA-JEPA</text>
+  <text x="40" y="88" class="ts">Training-free · no pruning · no weight update · reuses the latent world model at inference</text>
+
+  <!-- legend -->
+  <rect x="1180" y="28" width="20" height="20" class="box orig"/><text x="1210" y="45" class="tag">Original VLA-JEPA path</text>
+  <rect x="1180" y="58" width="20" height="20" class="box wm"/><text x="1210" y="75" class="tag">World-model signal</text>
+  <rect x="1180" y="88" width="20" height="20" class="box ctrl"/><text x="1210" y="105" class="tag">J-GATC control</text>
+
+  <!-- inputs -->
+  <rect x="40" y="150" width="220" height="100" class="box io"/>
+  <text x="150" y="190" class="t" text-anchor="middle">Observation</text>
+  <text x="150" y="218" class="ts" text-anchor="middle">multi-view images</text>
+  <text x="150" y="238" class="ts" text-anchor="middle">instruction + state</text>
+
+  <rect x="40" y="350" width="220" height="110" class="box wm"/>
+  <text x="150" y="390" class="t" text-anchor="middle">Rolling history</text>
+  <text x="150" y="418" class="ts" text-anchor="middle">B × V × T frames</text>
+  <text x="150" y="440" class="ts" text-anchor="middle">newest frame appended</text>
+
+  <!-- VLM -->
+  <rect x="350" y="150" width="250" height="110" class="box orig"/>
+  <text x="475" y="195" class="t" text-anchor="middle">Qwen3-VL-2B</text>
+  <text x="475" y="222" class="ts" text-anchor="middle">frozen at inference</text>
+  <text x="475" y="244" class="ts" text-anchor="middle">last hidden states</text>
+
+  <rect x="350" y="310" width="250" height="70" class="box orig"/>
+  <text x="475" y="352" class="ts" text-anchor="middle">action_* hidden states</text>
+
+  <rect x="350" y="430" width="250" height="70" class="box orig"/>
+  <text x="475" y="472" class="ts" text-anchor="middle">embodied_action tokens</text>
+
+  <!-- VJEPA -->
+  <rect x="350" y="550" width="250" height="100" class="box wm"/>
+  <text x="475" y="592" class="t" text-anchor="middle">V-JEPA encoder</text>
+  <text x="475" y="620" class="ts" text-anchor="middle">frozen video features</text>
+
+  <rect x="680" y="550" width="280" height="100" class="box wm"/>
+  <text x="820" y="592" class="t" text-anchor="middle">JEPA predictor AC</text>
+  <text x="820" y="620" class="ts" text-anchor="middle">latent forecast z_hat_t+1</text>
+
+  <rect x="680" y="700" width="280" height="90" class="box wm"/>
+  <text x="820" y="740" class="t" text-anchor="middle">Observed latent z_t+1</text>
+  <text x="820" y="766" class="ts" text-anchor="middle">from next observation</text>
+
+  <rect x="1020" y="625" width="250" height="100" class="box new"/>
+  <text x="1145" y="665" class="t" text-anchor="middle">wm_error e_t</text>
+  <text x="1145" y="692" class="ts" text-anchor="middle">L1( previous forecast, z_t+1 )</text>
+  <text x="1145" y="713" class="ts" text-anchor="middle">EMA -> confidence c_t</text>
+
+  <!-- action head -->
+  <rect x="700" y="310" width="300" height="120" class="box orig"/>
+  <text x="850" y="355" class="t" text-anchor="middle">Flow-matching DiT</text>
+  <text x="850" y="382" class="ts" text-anchor="middle">action expert · N denoising steps</text>
+  <text x="850" y="408" class="ts" text-anchor="middle">warm-start from previous chunk</text>
+
+  <rect x="1060" y="310" width="220" height="100" class="box orig"/>
+  <text x="1170" y="352" class="t" text-anchor="middle">Action chunk</text>
+  <text x="1170" y="380" class="ts" text-anchor="middle">7-DoF trajectory</text>
+
+  <!-- executor -->
+  <rect x="1320" y="310" width="220" height="100" class="box io"/>
+  <text x="1430" y="352" class="t" text-anchor="middle">Robot / Sim</text>
+  <text x="1430" y="380" class="ts" text-anchor="middle">execute chunk</text>
+
+  <!-- adaptive controller -->
+  <rect x="1020" y="805" width="520" height="120" class="box ctrl"/>
+  <text x="1280" y="845" class="t" text-anchor="middle">Adaptive compute policy</text>
+  <text x="1280" y="875" class="ts" text-anchor="middle">low error: NFE=2, stride=7 · mid: NFE=3, stride=4 · high: NFE=4, stride=2</text>
+  <text x="1280" y="902" class="ts" text-anchor="middle">thresholds from online 30% / 70% quantiles</text>
+
+  <!-- arrows -->
+  <line x1="260" y1="200" x2="350" y2="200" class="line"/>
+  <line x1="260" y1="405" x2="350" y2="600" class="line-t"/>
+  <line x1="475" y1="260" x2="475" y2="310" class="line"/>
+  <line x1="475" y1="380" x2="700" y2="380" class="line-o dash"/>
+  <line x1="475" y1="500" x2="700" y2="370" class="line"/>
+  <line x1="600" y1="600" x2="680" y2="600" class="line-t"/>
+  <line x1="960" y1="600" x2="1020" y2="660" class="line-t"/>
+  <line x1="960" y1="740" x2="1020" y2="700" class="line-t"/>
+  <line x1="1000" y1="370" x2="1060" y2="370" class="line"/>
+  <line x1="1280" y1="370" x2="1320" y2="370" class="line"/>
+  <line x1="1145" y1="725" x2="1190" y2="805" class="line-o"/>
+  <line x1="1145" y1="805" x2="900" y2="430" class="line-o dash"/>
+  <line x1="1280" y1="805" x2="1170" y2="410" class="line-o dash"/>
+
+  <!-- feedback -->
+  <path d="M1430 410 C1430 500 150 500 150 460" class="line" stroke-dasharray="8 6"/>
+  <text x="760" y="510" class="ts">new observation → rolling history</text>
+
+  <!-- footer note -->
+  <rect x="40" y="930" width="1500" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="60" y="955" class="ts">Blue: unchanged original inference. Teal: frozen JEPA world-model signal. Orange: newly added J-GATC control path.</text>
+</svg>

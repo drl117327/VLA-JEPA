@@ -1,0 +1,353 @@
+% !TEX program = xelatex
+% 编译方式：xelatex J_GATC_code_structure.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[UTF8]{ctex}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\captionsetup{font=small}
+
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codegray}{RGB}{100,100,100}
+\definecolor{codegreen}{RGB}{0,110,60}
+\definecolor{codeblue}{RGB}{0,60,160}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  commentstyle=\color{codegreen},
+  keywordstyle=\color{codeblue}\bfseries,
+  stringstyle=\color{codegray},
+  numbers=left,
+  numberstyle=\tiny\color{codegray},
+  numbersep=6pt,
+  frame=single,
+  rulecolor=\color{black!20},
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2
+}
+\lstdefinestyle{tree}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{black!20},
+  breaklines=true,
+  columns=fullflexible,
+  showstringspaces=false,
+  numbers=none
+}
+\lstdefinestyle{py}{
+  style=base,
+  language=Python,
+  morekeywords={self,None,True,False,class,def,return,import,from,as,if,elif,else,for,while,in,not,and,or,with,lambda}
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{J-GATC 在 VLA-JEPA 中的代码结构与 JEPA 可调参数}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{代码结构总览}
+
+J-GATC 是在 VLA-JEPA 推理链路上加的一层“训练无关（training-free）”的自适应计算调度。
+整体分为四层：\textbf{评测与仿真层（client）}、\textbf{服务端推理层（server）}、
+\textbf{VLA-JEPA 框架层（含 V-JEPA 世界模型分支）}、\textbf{配置与权重层}。
+
+\subsection{目录树}
+
+\begin{lstlisting}[style=tree]
+VLA-JEPA/
+├── examples/LIBERO/
+│   ├── eval_libero.py                  # LIBERO 评测主循环（sim client）
+│   ├── model2libero_interface.py       # M1Inference：图像历史、J-GATC 门控、stride/NFE/warm-start
+│   └── eval_libero.sh                  # 一键评测脚本（起 server + 跑 client，支持环境变量开关）
+├── deployment/model_server/
+│   ├── server_policy.py                # 模型服务入口（--use_j_gatc 打开 J-GATC）
+│   └── tools/
+│       ├── websocket_policy_server.py  # 异步 websocket 服务，路由 infer / reset / ping
+│       ├── websocket_policy_client.py  # 同步 websocket 客户端（infer/reset）
+│       ├── image_tools.py              # 图像 <-> PIL 序列化/反序列化
+│       └── msgpack_numpy.py            # msgpack + numpy 编解码
+├── starVLA/model/
+│   ├── framework/
+│   │   ├── VLA_JEPA.py                 # 核心框架：Qwen3-VL + DiT action head + V-JEPA2
+│   │   │                               #   世界模型（含 J-GATC forecast / wm_error）
+│   │   ├── base_framework.py           # from_pretrained：加载 config + 权重（strict）
+│   │   └── share_tools.py              # 配置读取（config.yaml / dataset_statistics.json）
+│   ├── modules/
+│   │   ├── vlm/QWen3.py                # Qwen3-VL 封装、prompt/action token 构造
+│   │   ├── action_model/
+│   │   │   ├── GR00T_ActionHeader.py   # FlowmatchingActionHead：变步数 Euler + warm-start
+│   │   │   └── flow_matching_head/     # DiT / action encoder 等
+│   │   └── world_model/
+│   │       ├── vj2_predictor.py        # VisionTransformerPredictorAC（action-conditioned）
+│   │       ├── vj2_modules.py          # ACBlock、因果 action attention mask
+│   │       └── vj2_tensors.py          # 权重初始化工具
+│   └── training/trainer_utils/         # overwatch 日志、resize_images 等工具
+├── starVLA/config/                     # 训练/模型配置模板
+└── scripts/                            # 训练脚本与 yaml 配置
+\end{lstlisting}
+
+\subsection{模块职责与关键符号}
+
+\begin{table}[htbp]
+\centering
+\caption{J-GATC 相关文件与关键函数}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.27\textwidth}
+                              >{\raggedright\arraybackslash}p{0.33\textwidth}
+                              >{\raggedright\arraybackslash}X}
+\toprule
+文件 & 关键类 / 函数 & 职责 \\
+\midrule
+\code{eval\_libero.py} & \code{eval\_libero()}, \code{\_get\_libero\_env()} &
+初始化 LIBERO benchmark 与仿真环境；每个 episode 调 \code{model.reset()}，
+循环 \code{model.step()} 执行动作并统计成功率、保存视频。 \\
+\code{model2libero\_interface.py} & \code{M1Inference}：
+\newline \code{\_wm\_payload()}, \code{\_update\_gatc\_policy()}, \code{step()}, \code{reset()} &
+client 端 J-GATC 控制器：维护图像历史序列、\code{wm\_errors} 统计窗口；
+根据 \code{wm\_error} 选择档位，决定 stride、flow steps、warm-start $t_0$；
+把 \code{history\_images / num\_flow\_steps / flow\_t0 / prev\_chunk} 发给 server。 \\
+\code{server\_policy.py} & \code{main()}, \code{build\_argparser()} &
+加载 \code{baseframework.from\_pretrained(ckpt)}，bf16 转 GPU；若传
+\code{--use\_j\_gatc} 则调用 \code{vla.enable\_j\_gatc(True)}；启动 websocket server。 \\
+\code{websocket\_policy\_server.py} & \code{WebsocketPolicyServer.\_route\_message()} &
+处理 \code{infer} / \code{reset} / \code{ping}；\code{reset} 调
+\code{policy.reset\_wm\_state()} 清空预测缓存；转发 payload 到
+\code{policy.predict\_action()}。 \\
+\code{VLA\_JEPA.py} & \code{VLA\_JEPA}：
+\newline \code{\_build\_wm\_features()}, \code{\_compute\_wm\_error()},
+\code{predict\_action()}, \code{enable\_j\_gatc()}, \code{reset\_wm\_state()} &
+模型主体：Qwen3-VL 编码图文并输出 \code{embodied\_action} / \code{action} token；
+J-GATC 分支对滚动历史图像做 V-JEPA2 编码与 predictor 前向，返回 \code{wm\_error}；
+调用 action head 生成动作 chunk。 \\
+\code{GR00T\_ActionHeader.py} & \code{FlowmatchingActionHead.predict\_action()} &
+可配置步数 $N$ 的 flow-matching Euler 采样；支持从 $t_0>0$ 起始并以上一轮 chunk
+左移后插值作为 warm-start 初值。 \\
+\code{vj2\_predictor.py} & \code{VisionTransformerPredictorAC} &
+action-conditioned V-JEPA predictor：以历史 latent + action token embeddings
+为条件，预测下一步 latent。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{推理数据流}
+
+\begin{figure}[htbp]
+\centering
+\begin{lstlisting}[style=tree]
+[LIBERO obs: primary + wrist image, state]
+        │
+        ▼
+M1Inference.step()  ──►  maintain image_history (2 views × T frames)
+        │  payload: batch_images, instructions, state,
+        │           history_images, num_flow_steps, flow_t0, prev_chunk
+        ▼  (websocket, msgpack)
+WebsocketPolicyServer  ──►  VLA_JEPA.predict_action()
+        │
+        ├──► Qwen3-VL (frozen, bf16) ──► hidden states
+        │        ├─ <|embodied_action|> tokens ──► FlowmatchingActionHead
+        │        └─ <|action_i|> tokens ─────────► V-JEPA predictor condition
+        │
+        ├──► V-JEPA2 encoder (frozen) ──► latent history z_{t-T+1:t}
+        │        └─► VisionTransformerPredictorAC ──► ŷ_t (forecast)
+        │                └─ L1(ŷ_t, cached forecast) ──► wm_error e_t
+        │
+        └──► FlowmatchingActionHead.predict_action(vl_embs, state,
+                num_steps=N, t0=t0, prev_chunk=last_chunk)
+                        │
+                        ▼
+              normalized_actions [B, H_s, 7]  +  j_gatc{wm_error, N, t0}
+        │
+        ▼
+M1Inference._update_gatc_policy(wm_error):
+   update wm_errors deque ──► quantile(q_low/q_high) ──► tier
+   ──► (stride H_s, flow steps N, warm-start t0) for next cycle
+\end{lstlisting}
+\caption{J-GATC 推理数据流}
+\end{figure}
+
+\subsection{单步控制逻辑（伪代码）}
+
+\begin{algorithm}[htbp]
+\caption{M1Inference.step + J-GATC 调度}
+\begin{algorithmic}[1]
+\Require 当前观测图像 $x_t$（primary, wrist），状态 $s_t$，控制步计数 $t$
+\State resize $(x_t)$ 至 $224\times224$，加入长度为 $H_w$ 的图像历史队列
+\If{当前 chunk 已执行步数 $\ge$ 当前 stride $H_s$ \textbf{or} 尚无 chunk}
+    \State 组装 payload：\code{history\_images}, \code{num\_flow\_steps} $=N_{\text{cur}}$, \code{flow\_t0} $=t_{0,\text{cur}}$, \code{prev\_chunk} $=\tilde A_{t-1}$
+    \State $(\tilde A_t, \text{wm\_error}) \gets$ \textsc{ServerInfer}(payload)
+    \State 保存 $\tilde A_t$ 为上一轮 normalized chunk，记录 chunk 起点
+    \If{启用 J-GATC \textbf{and} \text{wm\_error} 有限}
+        \State 将 \text{wm\_error} 压入统计队列 $\mathcal{W}$（容量 $W$）
+        \State 由 \textsc{Gate}($\mathcal{W}$, \text{wm\_error}) 得到档位 $\in\{\text{low},\text{mid},\text{high}\}$
+        \State 查表设置 $(H_s, N, t_{0})$ 与是否清空 $\tilde A_{t-1}$
+    \EndIf
+\EndIf
+\State 取 chunk 中第 $(t - t_{\text{chunk\_start}})$ 个动作执行，反归一化后送入仿真器
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{Gate 规则（当前默认实现，\code{VLA\_GATE\_MODE=jepa}）}
+\begin{algorithmic}[1]
+\Require 统计队列 $\mathcal{W}$（最多 $W$ 个原始 $e_t$），当前误差 $e_t$
+\If{$|\mathcal{W}| < 10$}
+    \State tier $\gets$ \textbf{mid} \Comment{冷启动保护，前 10 次调用}
+\Else
+    \State $q_{\text{low}} \gets \operatorname{quantile}(\mathcal{W}, 0.3)$,\quad $q_{\text{high}} \gets \operatorname{quantile}(\mathcal{W}, 0.7)$
+    \If{$e_t \le q_{\text{low}}$} tier $\gets$ \textbf{low}
+    \ElsIf{$e_t \ge q_{\text{high}}$} tier $\gets$ \textbf{high}
+    \Else\ tier $\gets$ \textbf{mid}
+    \EndIf
+\EndIf
+\State low: $(H_s,N,t_0)=(7,2,0.15)$;\quad mid: $(H_s,N,t_0)=(4,3,0.08)$;\quad high: $(H_s,N,t_0)=(2,4,0)$（清空上一 chunk）
+\State 若 warm-start 不可用（无 $\tilde A_{t-1}$）：$t_0 \gets 0$；若 \code{VLA\_NO\_WARMSTART=1}：$t_0\gets0$ 且不发送 \code{prev\_chunk}
+\State 若 \code{VLA\_FIXED\_STRIDE=1}：$H_s \gets$ action chunk size $=7$
+\end{algorithmic}
+\end{algorithm}
+
+\section{JEPA / J-GATC 可调参数}
+
+\subsection{推理时门控与调度超参数（client 端，无需重训）}
+
+\begin{table}[htbp]
+\centering
+\caption{J-GATC 推理时可调超参数（\code{examples/LIBERO/model2libero\_interface.py}）}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.16\textwidth}
+                              >{\raggedright\arraybackslash}p{0.21\textwidth}
+                              >{\raggedright\arraybackslash}p{0.15\textwidth}
+                              >{\raggedright\arraybackslash}X}
+\toprule
+符号 & 代码参数 / 环境变量 & 默认值 & 含义与调节方向 \\
+\midrule
+$H_w$ & \code{wm\_history\_frames} & 8 & 送入 V-JEPA 的滚动历史帧数（每个时间步含 primary+wrist 2 个视角，共 $2H_w$ 帧）；越长越平滑但开销线性增加。 \\
+$q_{\text{low}}$ & \code{wm\_low\_quantile} & 0.3 & 运行时分位数下阈值；越小则 low 档越难触发（更保守）。 \\
+$q_{\text{high}}$ & \code{wm\_high\_quantile} & 0.7 & 上阈值；越大则 high 档触发越少。 \\
+$N_{\text{fast}}$ & \code{wm\_fast\_steps} & 2 & low 档 flow denoising 步数（约等于固定快速版）。 \\
+$N_{\text{mid}}$ & \code{wm\_mid\_steps} & 3 & mid 档 flow steps。 \\
+$N_{\text{slow}}$ & \code{wm\_slow\_steps} & 4 & high 档 flow steps（与原版一致）。 \\
+$H_s^{\text{low}}$ & \code{action\_chunk\_size} & 7 & low 档 stride = action chunk size（= \code{future\_action\_window\_size}+1）。 \\
+$H_s^{\text{mid}}$ & \code{int(action\_chunk\_size * 0.6)} & 4 & mid 档 stride 系数 0.6；可改为 0.5 等。 \\
+$H_s^{\text{high}}$ & \code{max(2, action\_chunk\_size // 3)} & 2 & high 档 stride（源码写死 $//3$，可调除数）。 \\
+$t_0^{\text{low}}$ & \code{current\_t0}（low 分支） & 0.15 & low 档 warm-start 积分起点；$t_0=0$ 即从高斯噪声起始。 \\
+$t_0^{\text{mid}}$ & \code{current\_t0}（mid 分支） & 0.08 & mid 档 warm-start 积分起点。 \\
+$t_0^{\text{high}}$ & \code{current\_t0}（high 分支） & 0.0 & high 档不做 warm-start，并清空 \code{\_last\_norm\_chunk}。 \\
+$W$ & \code{deque(maxlen=100)} & 100 & 运行时误差统计窗口大小（保存最近 $\le W$ 次原始 $e_t$）。 \\
+$K_{\text{warm}}$ & \code{len(wm\_errors) >= 10} & 10 & 分位数统计冷启动样本数；不足时固定走 mid 档。 \\
+$\beta$ & ---（当前未实现） & 无 & EMA 系数；当前代码直接使用原始 $e_t$（等价 $\beta=0$）；若启用可在 \code{\_update\_gatc\_policy} 中加 $c_t=\beta c_{t-1}+(1-\beta)e_t$。 \\
+\code{gate\_mode} & 环境变量 \code{VLA\_GATE\_MODE} & \code{jepa} & 门控模式：\code{jepa} / \code{random} / \code{fixed\_fast} / \code{fixed\_mid} / \code{fixed\_slow}。 \\
+--- & \code{VLA\_NO\_WARMSTART=1} & 0 & 关闭 warm-start（$t_0=0$，不发送 \code{prev\_chunk}）。 \\
+--- & \code{VLA\_FIXED\_STRIDE=1} & 0 & 固定 stride 为 7，仍保留自适应 flow steps。 \\
+$N_{\text{fixed}}$ & \code{VLA\_FLOW\_STEPS} & 未设置 & 仅在 \code{VLA\_J\_GATC=0} 时生效，固定 flow steps（如 2）。 \\
+--- & \code{VLA\_J\_GATC=0/1} & 0 & 总开关；同时控制 server \code{--use\_j\_gatc} 与 client \code{--args.use-j-gatc}。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{模型结构与 V-JEPA 分支配置（\code{config.yaml} / \code{config.json}）}
+
+\begin{table}[htbp]
+\centering
+\caption{世界模型 / predictor / action head 相关配置项}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.30\textwidth}
+                              >{\raggedright\arraybackslash}p{0.16\textwidth}
+                              >{\raggedright\arraybackslash}X}
+\toprule
+配置项 & 默认值 & 说明 \\
+\midrule
+\code{framework.vj2\_model.base\_encoder} & \path{vjepa2-vitl-fpc64-256} & 冻结 V-JEPA2 ViT-L encoder 权重目录（\code{AutoModel.from\_pretrained} 加载）。 \\
+\code{vj2\_model.depth} & 12 & action-conditioned predictor 层数。 \\
+\code{vj2\_model.num\_heads} & 8 & predictor 注意力头数（predictor 宽度 2048 = 2 视角 $\times$ 1024）。 \\
+\code{vj2\_model.num\_frames} & 8 & 每个视频片段的输入帧数；tubelet\_size=2 $\Rightarrow$ 4 个时间 token 步。 \\
+\code{vj2\_model.num\_action\_tokens\_per\_timestep} & 8 & 每个时间步的 action placeholder token 数（\code{<|action\_i|>}）。 \\
+\code{vj2\_model.num\_embodied\_action\_tokens\_per\_instruction} & 32 & Qwen 输出的 \code{<|embodied\_action|>} token 数（作为 action head 输入）。 \\
+\code{vj2\_model.special\_action\_token} & \code{<|action_{}|>} & action placeholder token 模板。 \\
+\code{vj2\_model.embodied\_action\_token} & \code{<|embodied\_action|>} & embodied action token。 \\
+\code{vj2\_model.use\_j\_gatc} & false & 是否默认启用 J-GATC（通常由 server 参数打开）。 \\
+\code{framework.action\_model.action\_horizon} & 7 & 预测动作 chunk 长度（= control chunk size）。 \\
+\code{action\_model.future\_action\_window\_size} & 6 & 未来动作窗口；chunk size $=6+1=7$。 \\
+\code{action\_model.num\_inference\_timesteps} & 4 & 默认 flow-matching Euler 步数 $N$（A0 使用）。 \\
+\code{action\_model.action\_dim} / \code{state\_dim} & 7 / 8 & 动作维度（xyz, rot, gripper）与状态维度。 \\
+\code{action\_model.action\_hidden\_dim} / \code{hidden\_size} & 1024 / 1024 & DiT action head 隐藏维度。 \\
+\code{action\_model.diffusion\_model\_cfg.num\_layers} & 16 & DiT backbone 层数。 \\
+\code{action\_model.diffusion\_model\_cfg.cross\_attention\_dim} & 2048 & 由 Qwen3-VL 的 hidden size 覆盖。 \\
+\code{qwenvl.base\_vlm} & \path{Qwen3-VL-2B-Instruct} & 视觉语言主干（冻结，bf16 推理）；\code{VLA\_ATTN\_IMPLEMENTATION} 可取 \code{sdpa} / \code{flash\_attention\_2}。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+V-JEPA2 encoder 自身（\path{vjepa2-vitl-fpc64-256/config.json}）的关键结构参数：
+\code{hidden\_size}=1024，\code{num\_hidden\_layers}=24，\code{num\_attention\_heads}=16，
+\code{patch\_size}=16，\code{image\_size}=256，\code{tubelet\_size}=2，
+\code{frames\_per\_clip}=64（推理时由 \code{vj2\_model.num\_frames}=8 控制实际输入帧数）。
+这些属于冻结预训练 backbone 的结构参数，推理阶段不可调；若需改变需重新训练/替换权重。
+
+\subsection{可选：若允许对 JEPA 分支做微调时的训练超参数}
+
+当前 J-GATC 设置下 \code{vj\_encoder} 与 \code{vj\_predictor} 均为冻结权重（\code{torch.no\_grad()} / \code{detach()}），不更新参数。
+若后续决定放开微调，\code{config.yaml} 中已有的训练超参数如下（列 LEROBOT LIBERO 配置的默认值）：
+
+\begin{table}[htbp]
+\centering
+\caption{训练/微调超参数（当前消融实验未启用）}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.34\textwidth}
+                              >{\raggedright\arraybackslash}p{0.18\textwidth}
+                              >{\raggedright\arraybackslash}X}
+\toprule
+配置项 & 默认值 & 说明 \\
+\midrule
+\code{trainer.learning\_rate.base} & $3\times10^{-5}$ & 基础学习率。 \\
+\code{trainer.learning\_rate.action\_model} & $1\times10^{-4}$ & action head 学习率。 \\
+\code{trainer.learning\_rate.qwen\_vl\_interface} & $1\times10^{-5}$ & VLM 侧学习率。 \\
+\code{trainer.epochs} / \code{max\_train\_steps} & 100 / 30000 & 训练轮数与最大步数。 \\
+\code{trainer.optimizer} & AdamW($\beta=(0.9,0.95)$, eps $10^{-8}$) & 优化器配置。 \\
+\code{trainer.lr\_scheduler\_type} & \code{cosine\_with\_min\_lr} & 学习率调度；\code{min\_lr}=1e-6。 \\
+\code{trainer.loss\_scale} & \code{vla}: 1.0, \code{vlm}: 0.1 & 动作损失与辅助损失的权重。 \\
+\code{trainer.gradient\_accumulation\_steps} & 1 & 梯度累积步数。 \\
+\code{trainer.enable\_gradient\_checkpointing} & true & 是否启用梯度检查点。 \\
+\code{trainer.freeze\_modules} & ``'' & 可指定冻结模块名列表；当前全为空（但推理测试不涉及训练）。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{误差信号与可扩展实现点}
+
+\begin{table}[htbp]
+\centering
+\caption{JEPA 误差计算与可改造位置}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.30\textwidth}
+                              >{\raggedright\arraybackslash}X}
+\toprule
+位置 & 当前实现 / 可调内容 \\
+\midrule
+\code{VLA\_JEPA.py:\_build\_wm\_features} & 将历史图像按视角分别过 \code{vj\_processor}（256$\times$256）并用冻结 V-JEPA2 encoder 得到 latent；多视角 latent 拼接为 2048 维送入 predictor。可调：历史帧数、输入分辨率（需与 processor 一致）、视角数。 \\
+\code{VLA\_JEPA.py:\_compute\_wm\_error} & 当前计算 \code{F.l1\_loss(forecast\_t, cached\_forecast\_{t-1})}（forecast 与上一轮缓存 forecast 的 L1）；\code{observed} latent 变量已计算但未参与误差。可改造：与 \code{observed} latent 计算 L1/MSE、改用余弦距离、加权时间步误差等。 \\
+\code{model2libero\_interface.py:\_update\_gatc\_policy} & 当前对原始 $e_t$ 做 deque + 分位数三档；可加入 EMA $\beta$、固定阈值、运行时最小/最大分位数、更多档位（low/mid/high 可扩展为多级 stride/steps 表）。 \\
+\code{GR00T\_ActionHeader.py:predict\_action} & 支持任意 $N\ge1$、$t_0\in[0,0.9]$ 与 \code{prev\_chunk} 左移插值；可调 warm-start 偏移策略（左移步数、插值系数、噪声比例）。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

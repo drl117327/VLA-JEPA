@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Weights / checkpoints
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+checkpoints/
+weights/
+playground/
+Pretrained_models/
+
+# Evaluation outputs / logs / videos
+results_ablation/
+results_drl*/
+result_liberoplus_*/
+logs/
+*.log
+MUJOCO_LOG.TXT
+*.mp4
+*.npy
+run/
+cache/
+
+# Third-party environments / datasets (clone separately)
+LIBERO/
+LIBERO-plus/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
