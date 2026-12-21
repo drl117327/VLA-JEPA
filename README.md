@@ -146,19 +146,6 @@ bash examples/LIBERO/eval_libero.sh
 - `starVLA/model/modules/vlm/QWen3.py`：Qwen3-VL 封装与特殊 token / prompt 构造
 - `scripts/benchmark_j_gatc_speed.py`：J-GATC 速度测试脚本
 
-### 消融结果摘要（LIBERO，每实验 2000 episodes）
-
-| 实验 | 设置 | 总成功率 | 平均 flow steps | 平均 stride |
-|---|---|---:|---:|---:|
-| A0 Original | `VLA_J_GATC=0` | 97.65% | 4 | 7 |
-| A1 Fixed Fast | `VLA_J_GATC=0 VLA_FLOW_STEPS=2` | 98.25% | 2 | 7 |
-| A2 J-GATC Full | `VLA_J_GATC=1` | 97.70% | 2.91 | 4.48 |
-| A3 Random Gate | `VLA_GATE_MODE=random` | 97.85% | 2.98 | 4.34 |
-| A4 No Warm-start | `VLA_NO_WARMSTART=1` | 97.70% | 2.91 | 4.47 |
-| A5 Fixed Stride | `VLA_FIXED_STRIDE=1` | 98.00% | 2.90 | 7 |
-| A6 Fixed Fast + JEPA | `VLA_GATE_MODE=fixed_fast VLA_NO_WARMSTART=1` | 98.05% | 2 | 7 |
-
-分 suite 结果、档位统计与结论分析见 [J_GATC_ablation_results.md](J_GATC_ablation_results.md)。
 
 <a id="table-of-contents"></a>
 ## Table of Contents
@@ -285,38 +272,8 @@ bash ./examples/LIBERO/eval_libero.sh
 ```
 
 <a id="libero-plus"></a>
-### LIBERO-Plus
 
-
-- **LIBERO-Plus setup:** Clone the LIBERO-Plus repository: https://github.com/sylvestf/LIBERO-plus. In [`./examples/LIBERO-Plus/libero_plus_init.py`](./examples/LIBERO-Plus/libero_plus_init.py), update line 121 to point to your `LIBERO-Plus/libero/libero/benchmark/task_classification.json`. Replace the original `LIBERO-Plus/libero/libero/benchmark/__init__.py` with the provided modified implementation (see [`./examples/LIBERO-Plus/libero_plus_init.py`](./examples/LIBERO-Plus/libero_plus_init.py)) to enable evaluation over perturbation dimensions. Finally, follow the official LIBERO-Plus installation instructions and build the benchmark in a separate conda environment.
-
-- **Configuration:** In the downloaded checkpoint folder, update `config.json` and `config.yaml` to point the following fields to your local checkpoints:
-  - `framework.qwenvl.basevlm`: path to the Qwen3-VL-2B checkpoint
-  - `framework.vj2_model.base_encoder`: path to the V-JEPA encoder checkpoint
-
-- **Evaluation script:** Edit [`examples/LIBERO-Plus/eval_libero_plus.sh`](./examples/LIBERO-Plus/eval_libero_plus.sh) and set the `LIBERO_HOME` environment variable (line 4) to your local LIBERO-Plus code path, and set the `sim_python` variable (line 9) to the Python executable of the LIBERO-Plus conda environment. Finally, set the `your_ckpt` variable (line 11) to the path of the downloaded `LIBERO/checkpoints/VLA-JEPA-LIBERO.pt`.
-
-- **Run evaluation:** Launch the evaluation (the script runs the seven pertubation dimensions in parallel across 7 GPUs):
-```bash
-bash ./examples/LIBERO-Plus/eval_libero_plus.sh
 ```
-
-<a id="simplerenv"></a>
-### SimplerEnv
-
-- **SimplerEnv setup:** Clone the SimplerEnv repository: https://github.com/simpler-env/SimplerEnv and follow the official SimplerEnv installation instructions and build the benchmark in a separate conda environment.
-
-- **Configuration:** In the downloaded checkpoint folder, update `config.json` and `config.yaml` to point the following fields to your local checkpoints:
-  - `framework.qwenvl.basevlm`: path to the Qwen3-VL-2B checkpoint
-  - `framework.vj2_model.base_encoder`: path to the V-JEPA encoder checkpoint
-
-- **Evaluation script:** Edit [`examples/SimplerEnv/eval_files/auto_eval_scripts/batch_evaluate.sh`](examples/SimplerEnv/eval_files/auto_eval_scripts/batch_evaluate.sh) and set the `SimplerEnv_PATH` environment variable to your local SimplerEnv code path, and set the `sim_python` variable to the Python executable of the SimplerEnv conda environment. Finally, set the `MODEL_PATH` variable to the path of the downloaded `SimplerEnv/checkpoints/VLA-JEPA-Simpler.pt`.
-
-- **Run evaluation:** Launch the evaluation:
-```bash
-bash examples/SimplerEnv/eval_files/auto_eval_scripts/batch_evaluate.sh
-```
-
 - **Compute success rates:** After the previous step, SimplerEnv will generate evaluation rollout videos for each sub-task. You can then compute task success rates with [`examples/SimplerEnv/eval_files/auto_eval_scripts/calc_success_rate.sh`](examples/SimplerEnv/eval_files/auto_eval_scripts/calc_success_rate.sh) as follows:
 ```bash
 # <task_suite> must be one of: pick_coke_can | move_near | drawer | long_horizon_apple_in_drawer | bridge_put_on.
@@ -330,27 +287,5 @@ bash ./examples/SimplerEnv/eval_files/auto_eval_scripts/calc_success_rate.sh <ta
 
 
 <a id="license"></a>
-## ⚖️ License
 
-VLA-JEPA's original code and contributions are licensed under the [Apache License 2.0](./LICENSE). Portions derived from starVLA and other third-party projects remain subject to their original licenses and attribution requirements. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) and the relevant source-file headers for details.
 
-<a id="acknowledgement"></a>
-## 🤝 Acknowledgement
-
-We extend our sincere gratitude to the [starVLA](https://github.com/starVLA/starVLA) project and the [V-JEPA2](https://github.com/facebookresearch/vjepa2) project for their invaluable open-source contributions.
-
-<a id="citation"></a>
-## 📝 Citation
-
-If you find our code or models useful in your work, please cite [our paper](https://arxiv.org/abs/2602.10098):
-```
-@misc{vlajepa2026,
-          title={VLA-JEPA: Enhancing Vision-Language-Action Model with Latent World Model}, 
-          author={Jingwen Sun and Wenyao Zhang and Zekun Qi and Shaojie Ren and Zezhi Liu and Hanxin Zhu and Guangzhong Sun and Xin Jin and Zhibo Chen},
-          year={2026},
-          eprint={2602.10098},
-          archivePrefix={arXiv},
-          primaryClass={cs.RO},
-          url={https://arxiv.org/abs/2602.10098}, 
-    }
-```
