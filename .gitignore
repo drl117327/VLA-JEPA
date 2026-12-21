@@ -29,9 +29,13 @@ MUJOCO_LOG.TXT
 run/
 cache/
 
-# Third-party environments / datasets (clone separately)
-LIBERO/
-LIBERO-plus/
+# Third-party environments / datasets (clone separately, only repo root)
+/LIBERO/
+/LIBERO-plus/
+
+# Evaluation scripts under examples/ must stay tracked
+!/examples/LIBERO/
+!/examples/LIBERO-Plus/
 
 # OS / editor
 .DS_Store
