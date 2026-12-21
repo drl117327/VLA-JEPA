@@ -160,12 +160,7 @@ bash examples/LIBERO/eval_libero.sh
   - [3️⃣ Optional: Custom Dataset Training](#optional-custom-dataset-training)
 - [📊 Evaluation](#evaluation)
   - [LIBERO](#libero)
-  - [LIBERO-Plus](#libero-plus)
-  - [SimplerEnv](#simplerenv)
-- [⚖️ License](#license)
-- [🤝 Acknowledgement](#acknowledgement)
-- [📝 Citation](#citation)
-  
+
 <a id="todo"></a>
 ## 🚧 TODO
 - [x] Partial training code
